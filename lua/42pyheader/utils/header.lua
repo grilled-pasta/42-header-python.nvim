@@ -8,6 +8,7 @@
 
 local M = {}
 local config = require "42pyheader.config"
+local SHEBANG = "#!/usr/bin/env python"
 
 ---Get username.
 ---@return string|nil
@@ -19,6 +20,11 @@ end
 ---@return string|nil
 function M.email()
   return config.opts.mail
+end
+
+function M.has_shebang()
+  local first_line = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1]
+  return first_line == SHEBANG
 end
 
 ---Get left and right comment symbols from the buffer.
@@ -65,15 +71,14 @@ end
 
 ---Generate a complete header.
 ---@return table: A table containing all lines of header.
-function M.gen_header()
+function M.gen_header(shebang)
   local ascii = config.opts.asciiart
   local left, right = M.comment_symbols()
   local fill_line = left .. " " .. string.rep("*", config.opts.length - #left - #right - 2) .. " " .. right
   local empty_line = M.gen_line("", "")
   local date = os.date "%Y/%m/%d %H:%M:%S"
 
-  return {
-	-- "#!/usr/bin/env python3",
+  local header = {
     fill_line,
     empty_line,
     M.gen_line("", ascii[1]),
@@ -86,17 +91,26 @@ function M.gen_header()
     empty_line,
     fill_line,
   }
+
+  if shebang then
+	  table.insert(header, 1, SHEBANG)
+  end
+
+  return header
 end
 
 ---Checks if there is a valid header in the current buffer.
 ---@param header table: The header to compare with the contents of the existing buffer.
 ---@return boolean: `true` if the header exists, `false` otherwise.
 function M.has_header(header)
-  local lines = vim.api.nvim_buf_get_lines(0, 0, 11, false)
+  local lines = vim.api.nvim_buf_get_lines(0, 0, 13, false)
+
+  local expected_offset = header[1] == SHEBANG and 1 or 0
+  local existing_offset = lines[1] == SHEBANG and 1 or 0
 
   -- Immutable lines that are used for checking.
   for _, v in pairs { 1, 2, 3, 10, 11 } do
-    if header[v] ~= lines[v] then
+    if header[v + expected_offset] ~= lines[v + existing_offset] then
       return false
     end
   end
@@ -122,19 +136,27 @@ end
 ---Update an existing header in the current buffer.
 ---@param header table: Header to override the current one.
 function M.update_header(header)
+  local existing_offset = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] == SHEBANG and 1 or 0
+  local expected_offset = header[1] == SHEBANG and 1 or 0
+
   local immutable = { 6, 8 }
 
   -- Copies immutable lines from existing header to updated header.
   for _, value in ipairs(immutable) do
-    header[value] = vim.api.nvim_buf_get_lines(0, value - 1, value, false)[1]
+    header[value + expected_offset] = vim.api.nvim_buf_get_lines(0, value - 1, value + existing_offset, false)[1]
   end
 
-  vim.api.nvim_buf_set_lines(0, 0, 11, false, header)
+  vim.api.nvim_buf_set_lines(0, 0, 11 + existing_offset, false, header)
 end
 
 ---Inserts or updates the header in the current buffer.
-function M.stdheader()
-  local header = M.gen_header()
+function M.stdheader(shebang)
+  if shebang == nil then
+    shebang = M.has_shebang()
+  end
+
+  local header = M.gen_header(shebang)
+
   if not M.has_header(header) then
     M.insert_header(header)
   else
