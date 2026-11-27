@@ -106,10 +106,10 @@ function M.has_header(header)
   local lines = vim.api.nvim_buf_get_lines(0, 0, 13, false)
 
   local expected_offset = header[1] == SHEBANG and 1 or 0
-  local existing_offset = lines[1] == SHEBANG and 1 or 0
+  local existing_offset = M.has_shebang() and 1 or 0
 
   -- Immutable lines that are used for checking.
-  for _, v in pairs { 1, 2, 3, 10, 11 } do
+  for _, v in ipairs({ 1, 2, 3, 10, 11 }) do
     if header[v + expected_offset] ~= lines[v + existing_offset] then
       return false
     end
@@ -125,8 +125,16 @@ function M.insert_header(header)
     vim.notify("The current buffer cannot be modified.", vim.log.levels.WARN, { title = "42 Header" })
     return
   end
-  -- If the first line is not empty, the blank line will be added after the header.
-  if vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] ~= "" then
+  
+  local existing_shebang = M.has_shebang()
+
+  -- Remove the existing shebang before inserting the new header.
+  if existing_shebang then
+    vim.api.nvim_buf_set_lines(0, 0, 1, false, {})
+  end
+
+  -- Add an empty line between the header and existing content.
+  if vim.api.nvim_buf_line_count(0) > 0 then
     table.insert(header, "")
   end
 
@@ -136,17 +144,29 @@ end
 ---Update an existing header in the current buffer.
 ---@param header table: Header to override the current one.
 function M.update_header(header)
-  local existing_offset = vim.api.nvim_buf_get_lines(0, 0, 1, false)[1] == SHEBANG and 1 or 0
+  local existing_offset = M.has_shebang() and 1 or 0
   local expected_offset = header[1] == SHEBANG and 1 or 0
 
   local immutable = { 6, 8 }
 
   -- Copies immutable lines from existing header to updated header.
   for _, value in ipairs(immutable) do
-    header[value + expected_offset] = vim.api.nvim_buf_get_lines(0, value - 1, value + existing_offset, false)[1]
+    header[value + expected_offset] = 
+		vim.api.nvim_buf_get_lines(
+			0,
+			value - 1 + existing_offset,
+			value + existing_offset,
+			false
+		)[1]
   end
 
-  vim.api.nvim_buf_set_lines(0, 0, 11 + existing_offset, false, header)
+  vim.api.nvim_buf_set_lines(
+	  0,
+	  0,
+	  11 + existing_offset,
+	  false,
+	  header
+  )
 end
 
 ---Inserts or updates the header in the current buffer.
